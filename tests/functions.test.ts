@@ -281,20 +281,6 @@ describe("against the worker and the mock API", () => {
     expect(rows.map((r) => r.code)).toEqual(["LON", "LHR", "LGW"]);
   });
 
-  test("one_way_fares sends a request the API accepts", async () => {
-    const rows = await table("one_way_fares", ["sfo", "jfk", new Date(Date.UTC(2027, 1, 10))], { max_stops: 0n });
-    expect(rows.length).toBe(5);
-    const sent = (await (await fetch(`${mockUrl}/__requests`)).json()) as { path: string; body: unknown }[];
-    expect(sent.at(-1)).toEqual({
-      path: "/api/fares/one-way",
-      body: expect.objectContaining({ origin: "SFO", destination: "JFK", departure_date: "2027-02-10", max_stops: 0 }),
-    });
-  });
-
-  test("bind rejects a bad airport code", async () => {
-    await expect(table("one_way_fares", ["SFOX", "JFK", new Date(Date.UTC(2027, 1, 10))])).rejects.toThrow();
-  });
-
   test("request: 401 is not retried and names the status", async () => {
     await expect(request("GET", "/api/airports", "wrong", { query: { q: "lo" } })).rejects.toThrow(
       /HTTP 401: invalid_api_key/,

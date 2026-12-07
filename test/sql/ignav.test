@@ -167,6 +167,33 @@ SELECT * FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10', market :
 ----
 <REGEX>:.*
 
+# Route arguments may be columns: one request per distinct route, NULL rows skipped,
+# every itinerary tagged to its input row. ZZZ has no fares.
+query TTI
+SELECT r.origin, r.destination, count(f.price)
+FROM (VALUES ('SFO', 'JFK'), ('sfo', 'jfk'), ('ZZZ', 'JFK'), (NULL, 'JFK')) AS r(origin, destination),
+     LATERAL ignav.main.one_way_fares(r.origin, r.destination, DATE '2027-02-10') AS f
+GROUP BY ALL ORDER BY ALL;
+----
+SFO	JFK	5
+sfo	jfk	5
+
+# Named filters still apply to every input row.
+query TR
+SELECT r.dest, max(f.price)
+FROM (VALUES ('JFK'), ('EWR')) AS r(dest),
+     LATERAL ignav.main.one_way_fares('SFO', r.dest, DATE '2027-02-10', max_price := 200) AS f
+GROUP BY ALL ORDER BY ALL;
+----
+EWR	189.0
+JFK	189.0
+
+# A column value that is not an airport code fails with a clear message.
+statement error
+SELECT * FROM (VALUES ('SFOX')) AS r(o), LATERAL ignav.main.one_way_fares(r.o, 'JFK', DATE '2027-02-10');
+----
+must be a 3-letter IATA airport or metro code
+
 # ------------------------------------------------------------ round_trip_fares
 
 query RTITII
@@ -185,6 +212,15 @@ SELECT DISTINCT departure_date::VARCHAR, return_date::VARCHAR
 FROM ignav.main.round_trip_fares('BOS', 'LHR', DATE '2027-03-03', DATE '2027-03-10');
 ----
 2027-03-03	2027-03-10
+
+query TI
+SELECT r.dest, count(f.price)
+FROM (VALUES ('LHR'), ('LGW')) AS r(dest),
+     LATERAL ignav.main.round_trip_fares('BOS', r.dest, DATE '2027-03-03', DATE '2027-03-10') AS f
+GROUP BY ALL ORDER BY ALL;
+----
+LGW	4
+LHR	4
 
 query I
 SELECT count(*) FROM ignav.main.round_trip_fares('BOS', 'LHR', DATE '2027-03-03', DATE '2027-03-10',
@@ -269,6 +305,28 @@ query I
 SELECT count(*) FROM ignav.main.cheapest_dates('SFO', 'LAX', DATE '2027-02-01', DATE '2027-03-03');
 ----
 31
+
+# Best price per destination: a LATERAL join over a list of destinations.
+query TRT
+SELECT d.dest, min(c.price), arg_min(c.departure_date, c.price)::VARCHAR
+FROM (VALUES ('LAX'), ('SAN'), ('SEA')) AS d(dest),
+     LATERAL ignav.main.cheapest_dates('SFO', d.dest, DATE '2027-02-01', DATE '2027-02-07') AS c
+WHERE c.status = 'priced'
+GROUP BY ALL ORDER BY ALL;
+----
+LAX	40.0	2027-02-01
+SAN	40.0	2027-02-01
+SEA	40.0	2027-02-01
+
+# Dates may be columns too, here computed per row.
+query TI
+SELECT d.dest, count(*)
+FROM (VALUES ('LAX', 3), ('SAN', 5)) AS d(dest, n),
+     LATERAL ignav.main.cheapest_dates('SFO', d.dest, DATE '2027-02-01', DATE '2027-02-01' + d.n - 1) AS c
+GROUP BY ALL ORDER BY ALL;
+----
+LAX	3
+SAN	5
 
 # More than 31 dates is refused before any request.
 statement error

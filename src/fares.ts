@@ -8,7 +8,7 @@
  */
 
 import { bool, dateDay, float64, int64, list, utf8, type VgiDataType } from "@query-farm/vgi";
-import { type CheapestDatesResponse, type FareResponse, request } from "./api.ts";
+import { type CheapestDatesResponse, type FareResponse, IgnavError, request } from "./api.ts";
 import { column, objectTags } from "./meta.ts";
 import {
   fareRows,
@@ -21,7 +21,7 @@ import {
   toMicros,
   UTC_TS,
 } from "./rows.ts";
-import { defineIgnavTable } from "./table.ts";
+import { defineIgnavRowFunction, defineIgnavTable } from "./table.ts";
 
 export const CABIN_CLASSES = ["economy", "premium_economy", "business", "first"] as const;
 
@@ -151,6 +151,13 @@ function timeConstraints(prefix: string) {
 const num = (v: bigint | number | null | undefined) => (v === null || v === undefined ? null : Number(v));
 const code = (v: string) => v.trim().toUpperCase();
 
+/** An airport/metro code from an input column (not checked at bind), upper-cased. */
+export function airport(v: unknown, field: string): string {
+  const c = String(v).trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(c)) throw new IgnavError(`${field} must be a 3-letter IATA airport or metro code, got '${v}'`);
+  return c;
+}
+
 function airlines(v: string[] | null | undefined): string[] | null {
   const codes = (v ?? []).filter((c): c is string => typeof c === "string" && c.trim() !== "").map(code);
   return codes.length > 0 ? codes : null;
@@ -215,8 +222,8 @@ const ROUTE_DOCS = {
 
 export function oneWayBody(a: OneWayArgs) {
   return compact({
-    origin: code(a.origin),
-    destination: code(a.destination),
+    origin: airport(a.origin, "origin"),
+    destination: airport(a.destination, "destination"),
     departure_date: isoDate(a.departure_date),
     max_stops: num(a.max_stops),
     departure_time_range: timeRange(a as unknown as Record<string, unknown>),
@@ -225,13 +232,11 @@ export function oneWayBody(a: OneWayArgs) {
   });
 }
 
-export const oneWayFares = defineIgnavTable<OneWayArgs>({
+export const oneWayFares = defineIgnavRowFunction<OneWayArgs>({
   name: "one_way_fares",
   description: "Live one-way flight fares for a route and date, one row per itinerary",
-  args: {
-    origin: utf8(),
-    destination: utf8(),
-    departure_date: dateDay(),
+  inputs: { origin: utf8(), destination: utf8(), departure_date: dateDay() },
+  namedArgs: {
     max_stops: int64(),
     ...timeTypes(""),
     ...PASSENGER_TYPES,
@@ -240,8 +245,6 @@ export const oneWayFares = defineIgnavTable<OneWayArgs>({
   argDefaults: { max_stops: null, ...timeDefaults(""), ...PASSENGER_DEFAULTS, ...CARRIER_DEFAULTS },
   argDocs: { ...ROUTE_DOCS, ...timeDocs("", "Flight"), ...PASSENGER_DOCS, ...CARRIER_DOCS },
   argConstraints: {
-    origin: IATA,
-    destination: IATA,
     max_stops: { ge: 0, le: 2 },
     ...timeConstraints(""),
     ...PASSENGER_CONSTRAINTS,
@@ -275,8 +278,9 @@ export const oneWayFares = defineIgnavTable<OneWayArgs>({
       "party), price_status, outbound_carrier, outbound_departure_time/outbound_arrival_time (local " +
       "`TIMESTAMP`), outbound_duration_minutes, outbound_stops, outbound_flights ('B6816, B6123'), " +
       "outbound_segments (`LIST(STRUCT)`, one per flight; UNNEST it for per-flight detail) and ignav_id (pass to " +
-      "booking_links for purchase links). Every call is one billed Ignav request; results are live, so " +
-      "filter with arguments rather than re-querying. A route with no service returns zero rows.",
+      "booking_links for purchase links). origin, destination and departure_date may be literals or " +
+      "columns (LATERAL join over a list of routes); each distinct route is one billed Ignav request, so " +
+      "limit the input rows first. A route with no service returns zero rows.",
     docMd:
       "## one_way_fares(origin, destination, departure_date, ...)\n\n" +
       "Live one-way fares for one route and date, one row per itinerary, cheapest options first as " +
@@ -316,14 +320,11 @@ export function roundTripBody(a: RoundTripArgs) {
   });
 }
 
-export const roundTripFares = defineIgnavTable<RoundTripArgs>({
+export const roundTripFares = defineIgnavRowFunction<RoundTripArgs>({
   name: "round_trip_fares",
   description: "Live round-trip flight fares for a route and pair of dates, one row per itinerary",
-  args: {
-    origin: utf8(),
-    destination: utf8(),
-    departure_date: dateDay(),
-    return_date: dateDay(),
+  inputs: { origin: utf8(), destination: utf8(), departure_date: dateDay(), return_date: dateDay() },
+  namedArgs: {
     max_stops: int64(),
     ...timeTypes(""),
     ...timeTypes("return_"),
@@ -347,8 +348,6 @@ export const roundTripFares = defineIgnavTable<RoundTripArgs>({
     ...CARRIER_DOCS,
   },
   argConstraints: {
-    origin: IATA,
-    destination: IATA,
     max_stops: { ge: 0, le: 2 },
     ...timeConstraints(""),
     ...timeConstraints("return_"),
@@ -381,7 +380,8 @@ export const roundTripFares = defineIgnavTable<RoundTripArgs>({
       "return_arrival_ earliest/latest hour windows for the return flight. price is the whole round trip " +
       "for the whole party. Outbound and return legs are flattened into outbound_* and inbound_* columns " +
       "(carrier, departure_time, arrival_time, duration_minutes, stops, flights, segments). Pass ignav_id " +
-      "to booking_links for purchase links. One billed request per call.",
+      "to booking_links for purchase links. The four positional arguments may be literals or columns " +
+      "(LATERAL joins); each distinct input row is one billed request.",
     docMd:
       "## round_trip_fares(origin, destination, departure_date, return_date, ...)\n\n" +
       "Live round-trip fares, one row per itinerary, with the outbound and return legs as `outbound_*` " +
@@ -584,8 +584,8 @@ export const CHEAPEST_FIELDS = [
 
 export function cheapestBody(a: CheapestArgs) {
   return compact({
-    origin: code(a.origin),
-    destination: code(a.destination),
+    origin: airport(a.origin, "origin"),
+    destination: airport(a.destination, "destination"),
     departure_date_range: { start: isoDate(a.start_date), end: isoDate(a.end_date) },
     stay_days: num(a.stay_days),
     max_stops: num(a.max_stops),
@@ -595,14 +595,11 @@ export function cheapestBody(a: CheapestArgs) {
   });
 }
 
-export const cheapestDates = defineIgnavTable<CheapestArgs>({
+export const cheapestDates = defineIgnavRowFunction<CheapestArgs>({
   name: "cheapest_dates",
   description: "Lowest fare for each departure date in a window of up to 31 days",
-  args: {
-    origin: utf8(),
-    destination: utf8(),
-    start_date: dateDay(),
-    end_date: dateDay(),
+  inputs: { origin: utf8(), destination: utf8(), start_date: dateDay(), end_date: dateDay() },
+  namedArgs: {
     stay_days: int64(),
     max_stops: int64(),
     ...timeTypes(""),
@@ -628,8 +625,6 @@ export const cheapestDates = defineIgnavTable<CheapestArgs>({
     ...PASSENGER_DOCS,
   },
   argConstraints: {
-    origin: IATA,
-    destination: IATA,
     stay_days: { ge: 0, le: 365 },
     max_stops: { ge: 0, le: 2 },
     ...timeConstraints(""),
@@ -673,7 +668,9 @@ export const cheapestDates = defineIgnavTable<CheapestArgs>({
       "passenger counts, cabin_class, checked_bags/carry_on_bags, max_price, hour windows (return_* need " +
       "stay_days), market. Columns: departure_date, return_date, price, currency, price_status (usually " +
       "'unverified' estimates; confirm with one_way_fares or round_trip_fares), status ('priced' or " +
-      "'no_price'). No airline filters here.",
+      "'no_price'). No airline filters here. origin, destination, start_date and end_date may be " +
+      "literals or columns: a LATERAL join over a list of destinations gives the best price per " +
+      "destination, one billed request per distinct row.",
     docMd:
       "## cheapest_dates(origin, destination, start_date, end_date, stay_days := NULL, ...)\n\n" +
       "The lowest fare for each departure date in a window of up to 31 days. Add `stay_days` for " +
@@ -687,6 +684,14 @@ export const cheapestDates = defineIgnavTable<CheapestArgs>({
         "FROM ignav.main.cheapest_dates('SFO', 'LAX', DATE '2027-02-01', DATE '2027-02-28') " +
         "WHERE status = 'priced' ORDER BY price, departure_date LIMIT 3",
       description: "The three cheapest days in February to fly San Francisco to Los Angeles",
+    },
+    {
+      sql:
+        "SELECT d.dest, min(c.price) AS best_price, arg_min(c.departure_date, c.price) AS best_day " +
+        "FROM (VALUES ('LAX'), ('SEA'), ('LAS')) AS d(dest), " +
+        "LATERAL ignav.main.cheapest_dates('SFO', d.dest, DATE '2027-02-01', DATE '2027-02-14') AS c " +
+        "WHERE c.status = 'priced' GROUP BY d.dest ORDER BY best_price",
+      description: "Best one-way price and day per destination over two weeks, one request per destination",
     },
     {
       sql:

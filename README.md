@@ -84,6 +84,19 @@ LIMIT 5;
 | `booking_links(ignav_id)` | where to buy an itinerary from a fare search |
 | `flight_booking_links(origin, destination, departure_date, carrier_code, flight_number, ...)` | where to buy a flight you know by number |
 
+Route and date arguments of `one_way_fares`, `round_trip_fares` and `cheapest_dates`
+accept columns, so one query can price a whole list of destinations:
+
+```sql
+-- Best one-way price and day per destination over two weeks (one request per destination)
+SELECT d.dest, min(c.price) AS best_price, arg_min(c.departure_date, c.price) AS best_day
+FROM (VALUES ('LAX'), ('SEA'), ('LAS')) AS d(dest),
+     LATERAL ignav.main.cheapest_dates('SFO', d.dest, DATE '2027-02-01', DATE '2027-02-14') AS c
+WHERE c.status = 'priced'
+GROUP BY d.dest
+ORDER BY best_price;
+```
+
 Fare searches take named filters: `max_stops`, `adults`, `children`, `infants_in_seat`,
 `infants_on_lap`, `cabin_class`, `checked_bags`, `carry_on_bags`, `max_price`,
 departure and arrival hour windows, `airlines_include`, `airlines_exclude`,
@@ -108,7 +121,8 @@ variable of the worker process. The key is sent only to `https://ignav.com` as t
 query state.
 
 **Billing.** Each function call is exactly one Ignav request, made when the query runs
-(binding and `EXPLAIN` make none); `booking_links` makes one per distinct `ignav_id`. Failed requests are not billed. Narrow a search with
+(binding and `EXPLAIN` make none). In a `LATERAL` join each distinct input row is one
+request, so narrow the input first (`LIMIT 10` in a CTE). Failed requests are not billed. Narrow a search with
 named arguments rather than running it again. If your Ignav account has a monthly
 spending limit, a query past it fails with `429 monthly_spend_limit_reached`.
 

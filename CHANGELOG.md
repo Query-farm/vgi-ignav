@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- `one_way_fares`, `round_trip_fares` and `cheapest_dates` take their route and date
+  arguments as columns as well as literals, so a `LATERAL` join prices a list of
+  destinations in one query (e.g. best price per destination). Each distinct input row
+  is one billed request; up to four run at once. NULL rows are skipped.
+- Airport codes passed as columns are validated per row with a clear error.
+
 ## 0.1.0
 
 Initial release: the Ignav flight-price API as DuckDB table functions.

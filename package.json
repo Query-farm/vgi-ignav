@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Live flight fares from the Ignav API in DuckDB SQL: a VGI worker by Query.Farm.",

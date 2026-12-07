@@ -13,7 +13,7 @@
 import { field, type VgiDataType, type VgiField } from "@query-farm/vgi";
 
 export const CATALOG_NAME = "ignav";
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 export const SOURCE_URL = "https://github.com/Query-farm/vgi-ignav";
 
@@ -78,7 +78,8 @@ export const CATALOG_DOC_LLM =
   "`ignav_id` handle for fetching its booking links with the same key; the fare calendar gives one " +
   "estimated lowest price per departure day for a window of up to 31 days. Results are live and " +
   "billed, so narrow searches with named arguments (max_stops, cabin_class, airlines_include, " +
-  "max_price, hour windows) instead of re-running them.";
+  "max_price, hour windows) instead of re-running them. Route and date arguments accept columns, so a " +
+  "LATERAL join prices a list of destinations in one query (one request per distinct row).";
 
 export const CATALOG_DOC_MD =
   "# Ignav flight fares for DuckDB\n\n" +
