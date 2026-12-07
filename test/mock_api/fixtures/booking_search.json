@@ -1,0 +1,109 @@
+{
+ "itinerary": {
+  "price": {
+   "amount": 704.0,
+   "currency": "USD",
+   "status": "verified"
+  },
+  "legs": [
+   {
+    "carrier": "Icelandair",
+    "duration_minutes": 625,
+    "segments": [
+     {
+      "marketing_carrier_code": "FI",
+      "flight_number": "614",
+      "operating_carrier_name": null,
+      "departure_airport": "JFK",
+      "departure_time_local": "2027-03-03T19:25:00",
+      "departure_timezone": "America/New_York",
+      "departure_time_utc": "2027-03-04T00:25:00Z",
+      "arrival_airport": "KEF",
+      "arrival_time_local": "2027-03-04T06:10:00",
+      "arrival_timezone": "Atlantic/Reykjavik",
+      "arrival_time_utc": "2027-03-04T06:10:00Z",
+      "duration_minutes": 345,
+      "aircraft": "Boeing 737 MAX 9"
+     },
+     {
+      "marketing_carrier_code": "FI",
+      "flight_number": "450",
+      "operating_carrier_name": null,
+      "departure_airport": "KEF",
+      "departure_time_local": "2027-03-04T07:35:00",
+      "departure_timezone": "Atlantic/Reykjavik",
+      "departure_time_utc": "2027-03-04T07:35:00Z",
+      "arrival_airport": "LHR",
+      "arrival_time_local": "2027-03-04T10:50:00",
+      "arrival_timezone": "Europe/London",
+      "arrival_time_utc": "2027-03-04T10:50:00Z",
+      "duration_minutes": 195,
+      "aircraft": "Airbus A321neo"
+     }
+    ]
+   },
+   {
+    "carrier": "Icelandair",
+    "duration_minutes": 650,
+    "segments": [
+     {
+      "marketing_carrier_code": "FI",
+      "flight_number": "545",
+      "operating_carrier_name": null,
+      "departure_airport": "CDG",
+      "departure_time_local": "2027-03-10T13:10:00",
+      "departure_timezone": "Europe/Paris",
+      "departure_time_utc": "2027-03-10T12:10:00Z",
+      "arrival_airport": "KEF",
+      "arrival_time_local": "2027-03-10T15:50:00",
+      "arrival_timezone": "Atlantic/Reykjavik",
+      "arrival_time_utc": "2027-03-10T15:50:00Z",
+      "duration_minutes": 220,
+      "aircraft": "Boeing 737 MAX 8"
+     },
+     {
+      "marketing_carrier_code": "FI",
+      "flight_number": "615",
+      "operating_carrier_name": null,
+      "departure_airport": "KEF",
+      "departure_time_local": "2027-03-10T16:50:00",
+      "departure_timezone": "Atlantic/Reykjavik",
+      "departure_time_utc": "2027-03-10T16:50:00Z",
+      "arrival_airport": "JFK",
+      "arrival_time_local": "2027-03-10T18:00:00",
+      "arrival_timezone": "America/New_York",
+      "arrival_time_utc": "2027-03-10T23:00:00Z",
+      "duration_minutes": 370,
+      "aircraft": "Boeing 737 MAX 9"
+     }
+    ]
+   }
+  ],
+  "cabin_class": "economy",
+  "bags": {
+   "carry_on": 1,
+   "checked": 0
+  },
+  "has_mixed_carriers": false
+ },
+ "booking_options": [
+  {
+   "leg_indexes": [
+    0,
+    1
+   ],
+   "links": [
+    {
+     "provider_name": "Icelandair",
+     "provider_type": "airline",
+     "price": {
+      "amount": 704.0,
+      "currency": "USD",
+      "status": "verified"
+     },
+     "url": "https://api.icelandair.com/book?ref=vgi-test-0"
+    }
+   ]
+  }
+ ]
+}

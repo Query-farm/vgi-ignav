@@ -1,0 +1,362 @@
+# name: test/sql/ignav.test
+# description: SQL-level tests for the ignav worker against the offline Ignav mock (ci/run-integration.sh)
+# group: [ignav]
+
+require vgi
+
+require-env IGNAV_WORKER
+
+require-env IGNAV_API_URL
+
+statement ok
+ATTACH 'ignav' (TYPE vgi, LOCATION '{IGNAV_WORKER}');
+
+# ------------------------------------------------------------ credentials
+
+# No secret and no IGNAV_API_KEY: a clear error before any request.
+statement error
+SELECT * FROM ignav.main.airports('london');
+----
+No Ignav API key
+
+statement ok
+CREATE SECRET ignav_wrong (TYPE ignav, API_KEY 'ignav_wrong');
+
+# A wrong key: the HTTP status and Ignav's error code reach the user.
+statement error
+SELECT * FROM ignav.main.airports('london');
+----
+<REGEX>:.*401.*invalid_api_key.*
+
+statement ok
+DROP SECRET ignav_wrong;
+
+statement ok
+CREATE SECRET ignav_test (TYPE ignav, API_KEY 'test-key');
+
+# ------------------------------------------------------------ airports
+
+query TTTI
+SELECT code, city, country, match_rank FROM ignav.main.airports('london') ORDER BY match_rank;
+----
+LON	London	GB	1
+LHR	London	GB	2
+LGW	London	GB	3
+LCY	London	GB	4
+YXU	London	CA	5
+
+query I
+SELECT count(*) FROM ignav.main.airports('london', max_results := 2);
+----
+2
+
+statement error
+SELECT * FROM ignav.main.airports('london', max_results := 50);
+----
+<REGEX>:.*
+
+# ------------------------------------------------------------ one_way_fares
+
+query IRTTTTIIT
+SELECT itinerary_rank, price, currency, price_status, outbound_carrier, outbound_flights,
+       outbound_duration_minutes, outbound_stops, outbound_departure_time
+FROM ignav.main.one_way_fares('sfo', 'jfk', DATE '2027-02-10')
+ORDER BY itinerary_rank;
+----
+1	159.0	USD	verified	JetBlue	B6816	323	0	2027-02-10 06:00:00
+2	189.0	USD	verified	Delta	DL363	328	0	2027-02-10 15:55:00
+3	214.0	USD	verified	Delta	DL405	330	0	2027-02-10 07:00:00
+4	249.0	USD	verified	American	AA234	330	0	2027-02-10 07:15:00
+5	301.0	USD	unverified	JetBlue	B616	331	0	2027-02-10 13:19:00
+
+# The route is echoed upper-cased; observed_at is a UTC instant with microseconds.
+query TTTT
+SELECT DISTINCT origin, destination, departure_date::VARCHAR, observed_at::VARCHAR
+FROM ignav.main.one_way_fares('sfo', 'jfk', DATE '2027-02-10');
+----
+SFO	JFK	2027-02-10	2026-12-07 20:42:02.749068+00
+
+# Bags and segment detail.
+query IIT
+SELECT included_checked_bags, included_carry_on_bags, baggage_pricing_status
+FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10') WHERE itinerary_rank = 2;
+----
+0	1	estimated
+
+query TTTTI
+SELECT s.flight, s.departure_airport, s.arrival_airport, s.departure_time_utc::VARCHAR, s.duration_minutes
+FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10') AS f, UNNEST(f.outbound_segments) AS u(s)
+WHERE f.itinerary_rank = 1;
+----
+B6816	SFO	JFK	2027-02-10 14:00:00+00	323
+
+# Filters are passed through (the mock applies max_price and airlines_include).
+query R
+SELECT max(price) FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10', max_price := 200);
+----
+189.0
+
+query T
+SELECT string_agg(DISTINCT outbound_carrier, ',' ORDER BY outbound_carrier)
+FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10', airlines_include := ['dl', 'aa']);
+----
+American,Delta
+
+# Every named argument at once: the mock rejects any field the real API would.
+query I
+SELECT count(*) FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10',
+  max_stops := 0, adults := 2, children := 1, infants_in_seat := 0, infants_on_lap := 1,
+  cabin_class := 'economy', checked_bags := 2, carry_on_bags := 3, max_price := 1000,
+  departure_earliest_hour := 6, departure_latest_hour := 20, arrival_earliest_hour := 8,
+  arrival_latest_hour := 23, airlines_exclude := ['UA'], allow_mixed_carriers := false,
+  allow_third_party := true, market := 'us');
+----
+5
+
+# No service on the route: zero rows, not an error.
+query I
+SELECT count(*) FROM ignav.main.one_way_fares('ZZZ', 'JFK', DATE '2027-02-10');
+----
+0
+
+# API validation errors keep Ignav's code and the offending field.
+statement error
+SELECT * FROM ignav.main.one_way_fares('BAD', 'JFK', DATE '2027-02-10');
+----
+<REGEX>:.*400.*invalid_airport_code.*field: origin.*
+
+statement error
+SELECT * FROM ignav.main.one_way_fares('QQQ', 'JFK', DATE '2027-02-10');
+----
+<REGEX>:.*424.*unsupported_search.*
+
+# The monthly spending limit is reported, not retried.
+statement error
+SELECT * FROM ignav.main.one_way_fares('LIM', 'JFK', DATE '2027-02-10');
+----
+<REGEX>:.*429.*monthly_spend_limit_reached.*
+
+# Bind-time constraints: codes, cabin, counts, hours, market.
+statement error
+SELECT * FROM ignav.main.one_way_fares('SFOX', 'JFK', DATE '2027-02-10');
+----
+<REGEX>:.*
+
+statement error
+SELECT * FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10', cabin_class := 'coach');
+----
+<REGEX>:.*
+
+statement error
+SELECT * FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10', adults := 0);
+----
+<REGEX>:.*
+
+statement error
+SELECT * FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10', departure_latest_hour := 24);
+----
+<REGEX>:.*
+
+statement error
+SELECT * FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10', max_stops := 3);
+----
+<REGEX>:.*
+
+statement error
+SELECT * FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10', market := 'USA');
+----
+<REGEX>:.*
+
+# ------------------------------------------------------------ round_trip_fares
+
+query RTITII
+SELECT price, outbound_carrier, outbound_stops, inbound_flights, inbound_stops,
+       outbound_duration_minutes + inbound_duration_minutes
+FROM ignav.main.round_trip_fares('BOS', 'LHR', DATE '2027-03-03', DATE '2027-03-10')
+ORDER BY itinerary_rank;
+----
+696.0	Icelandair	1	FI455, FI631	1	2175
+781.0	Tap Air Portugal	1	TP1363, TP217	1	1565
+781.0	Tap Air Portugal	1	TP1357, TP217	1	2280
+808.0	Icelandair	1	FI451, FI631	1	1235
+
+query TT
+SELECT DISTINCT departure_date::VARCHAR, return_date::VARCHAR
+FROM ignav.main.round_trip_fares('BOS', 'LHR', DATE '2027-03-03', DATE '2027-03-10');
+----
+2027-03-03	2027-03-10
+
+query I
+SELECT count(*) FROM ignav.main.round_trip_fares('BOS', 'LHR', DATE '2027-03-03', DATE '2027-03-10',
+  return_departure_earliest_hour := 9, return_departure_latest_hour := 18, max_stops := 1);
+----
+4
+
+# The API checks earliest <= latest; its error comes through.
+statement error
+SELECT * FROM ignav.main.round_trip_fares('BOS', 'LHR', DATE '2027-03-03', DATE '2027-03-10',
+  return_departure_earliest_hour := 18, return_departure_latest_hour := 9);
+----
+<REGEX>:.*invalid_time_range.*
+
+# ------------------------------------------------------------ search_fares
+
+query ITRIIIT
+SELECT itinerary_rank, route, price, leg_count, total_duration_minutes, total_stops, flights
+FROM ignav.main.search_fares('JFK', 'LHR', DATE '2027-03-03', second_origin := 'cdg',
+     second_departure_date := DATE '2027-03-10')
+ORDER BY itinerary_rank;
+----
+1	JFK-LHR 2027-03-03, CDG-JFK 2027-03-10	704.0	2	1275	2	FI614, FI450 | FI545, FI615
+2	JFK-LHR 2027-03-03, CDG-JFK 2027-03-10	704.0	2	1285	2	FI614, FI450 | FI543, FI615
+3	JFK-LHR 2027-03-03, CDG-JFK 2027-03-10	704.0	2	1795	2	FI614, FI454 | FI545, FI615
+
+# The third itinerary has no ignav_id (search results may omit it).
+query IT
+SELECT itinerary_rank, ignav_id IS NULL FROM ignav.main.search_fares('JFK', 'LHR', DATE '2027-03-03',
+  second_origin := 'CDG', second_departure_date := DATE '2027-03-10') ORDER BY itinerary_rank;
+----
+1	false
+2	false
+3	true
+
+query IITTI
+SELECT l.leg_index, l.stops, l.departure_airport, l.arrival_airport, len(l.segments)
+FROM ignav.main.search_fares('JFK', 'LHR', DATE '2027-03-03', second_origin := 'CDG',
+     second_departure_date := DATE '2027-03-10') AS f, UNNEST(f.legs) AS u(l)
+WHERE f.itinerary_rank = 1 ORDER BY l.leg_index;
+----
+0	1	JFK	LHR	2
+1	1	CDG	JFK	2
+
+# One leg only.
+query TI
+SELECT DISTINCT route, leg_count FROM ignav.main.search_fares('JFK', 'LHR', DATE '2027-03-03');
+----
+JFK-LHR 2027-03-03	1
+
+# A second leg without a date is refused before any request.
+statement error
+SELECT * FROM ignav.main.search_fares('JFK', 'LHR', DATE '2027-03-03', second_origin := 'CDG');
+----
+second_departure_date is required
+
+# ------------------------------------------------------------ cheapest_dates
+
+query TTRTT
+SELECT departure_date::VARCHAR, return_date::VARCHAR, price, price_status, status
+FROM ignav.main.cheapest_dates('SFO', 'LAX', DATE '2027-02-01', DATE '2027-02-07')
+ORDER BY departure_date;
+----
+2027-02-01	NULL	40.0	unverified	priced
+2027-02-02	NULL	57.0	unverified	priced
+2027-02-03	NULL	74.0	unverified	priced
+2027-02-04	NULL	NULL	NULL	no_price
+2027-02-05	NULL	58.0	unverified	priced
+2027-02-06	NULL	75.0	unverified	priced
+2027-02-07	NULL	42.0	unverified	priced
+
+query TTR
+SELECT departure_date::VARCHAR, return_date::VARCHAR, price
+FROM ignav.main.cheapest_dates('SFO', 'LAX', DATE '2027-02-01', DATE '2027-02-03', stay_days := 4)
+ORDER BY departure_date;
+----
+2027-02-01	2027-02-05	100.0
+2027-02-02	2027-02-06	117.0
+2027-02-03	2027-02-07	134.0
+
+query I
+SELECT count(*) FROM ignav.main.cheapest_dates('SFO', 'LAX', DATE '2027-02-01', DATE '2027-03-03');
+----
+31
+
+# More than 31 dates is refused before any request.
+statement error
+SELECT * FROM ignav.main.cheapest_dates('SFO', 'LAX', DATE '2027-02-01', DATE '2027-03-04');
+----
+1 to 31 departure dates
+
+# ------------------------------------------------------------ booking links
+
+query ITTTRTT
+SELECT option_index, covers::VARCHAR, provider_name, provider_type, price, fare_name, url
+FROM ignav.main.booking_links('ow000000000000000000000000000000')
+ORDER BY option_index, price NULLS LAST, url;
+----
+0	[outbound]	JetBlue	airline	159.0	Main Base	https://www.jetblue.com/book?ref=vgi-test-0
+0	[outbound]	JetBlue	airline	214.0	Main	https://www.jetblue.com/book?ref=vgi-test-1
+0	[outbound]	JetBlue	airline	294.0	Main Flex	https://www.jetblue.com/book?ref=vgi-test-2
+0	[outbound]	Example Travel	third_party	NULL	NULL	https://example.com/flights/SFO-JFK
+
+query TTRT
+SELECT leg_indexes::VARCHAR, covers::VARCHAR, itinerary_price, itinerary_flights
+FROM ignav.main.booking_links('se000000000000000000000000000000');
+----
+[0, 1]	[leg_0, leg_1]	704.0	FI614, FI450 | FI545, FI615
+
+# An unknown id returns no rows.
+query I
+SELECT count(*) FROM ignav.main.booking_links('unknown0000000000000000000000000');
+----
+0
+
+# Search then book in one statement: booking_links takes a column in a LATERAL join.
+query TTR
+SELECT f.ignav_id, b.provider_name, b.price
+FROM (SELECT ignav_id FROM ignav.main.one_way_fares('SFO', 'JFK', DATE '2027-02-10') ORDER BY price LIMIT 1) AS f,
+     LATERAL ignav.main.booking_links(f.ignav_id) AS b
+ORDER BY b.price NULLS LAST, b.provider_name;
+----
+ow000000000000000000000000000000	JetBlue	159.0
+ow000000000000000000000000000000	JetBlue	214.0
+ow000000000000000000000000000000	JetBlue	294.0
+ow000000000000000000000000000000	Example Travel	NULL
+
+# Several ids, NULLs skipped, repeats served once per batch.
+query TI
+SELECT t.id, count(b.url)
+FROM (VALUES ('ow000000000000000000000000000000'), ('se000000000000000000000000000000'), (NULL),
+             ('ow000000000000000000000000000000')) AS t(id),
+     LATERAL ignav.main.booking_links(t.id) AS b
+GROUP BY t.id ORDER BY t.id;
+----
+ow000000000000000000000000000000	8
+se000000000000000000000000000000	1
+
+statement error
+SELECT * FROM ignav.main.booking_links('not an id!');
+----
+is not an ignav_id
+
+query TR
+SELECT provider_name, min(price) FROM ignav.main.flight_booking_links('SFO', 'JFK', DATE '2027-02-10', 'b6', '816')
+GROUP BY provider_name ORDER BY provider_name;
+----
+Example Travel	NULL
+JetBlue	159.0
+
+query I
+SELECT count(*) FROM ignav.main.flight_booking_links('SFO', 'JFK', DATE '2027-02-10', 'B6', '816',
+  return_date := DATE '2027-02-17', return_carrier_code := 'B6', return_flight_number := '15',
+  adults := 2, market := 'US', allow_third_party := true);
+----
+4
+
+query I
+SELECT count(*) FROM ignav.main.flight_booking_links('SFO', 'JFK', DATE '2027-02-10', 'B6', '9999');
+----
+0
+
+statement error
+SELECT * FROM ignav.main.flight_booking_links('SFO', 'JFK', DATE '2027-02-10', 'B6', '816',
+  return_date := DATE '2027-02-17');
+----
+return_date needs return_carrier_code
+
+statement error
+SELECT * FROM ignav.main.flight_booking_links('SFO', 'JFK', DATE '2027-02-10', 'JetBlue', '816');
+----
+<REGEX>:.*
+
+statement ok
+DROP SECRET ignav_test;

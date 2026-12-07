@@ -1,0 +1,82 @@
+{
+ "itinerary": {
+  "price": {
+   "amount": 159.0,
+   "currency": "USD",
+   "status": "verified"
+  },
+  "outbound": {
+   "carrier": "JetBlue",
+   "duration_minutes": 323,
+   "segments": [
+    {
+     "marketing_carrier_code": "B6",
+     "flight_number": "816",
+     "operating_carrier_name": "JetBlue",
+     "departure_airport": "SFO",
+     "departure_time_local": "2027-02-10T06:00:00",
+     "departure_timezone": "America/Los_Angeles",
+     "departure_time_utc": "2027-02-10T14:00:00Z",
+     "arrival_airport": "JFK",
+     "arrival_time_local": "2027-02-10T14:23:00",
+     "arrival_timezone": "America/New_York",
+     "arrival_time_utc": "2027-02-10T19:23:00Z",
+     "duration_minutes": 323,
+     "aircraft": "Airbus A320"
+    }
+   ]
+  },
+  "cabin_class": "economy",
+  "has_mixed_carriers": false
+ },
+ "booking_options": [
+  {
+   "legs": [
+    "outbound"
+   ],
+   "links": [
+    {
+     "provider_name": "JetBlue",
+     "provider_type": "airline",
+     "fare_name": "Main Base",
+     "price": {
+      "amount": 159.0,
+      "currency": "USD",
+      "status": "verified"
+     },
+     "url": "https://www.jetblue.com/book?ref=vgi-test-0"
+    },
+    {
+     "provider_name": "JetBlue",
+     "provider_type": "airline",
+     "fare_name": "Main",
+     "price": {
+      "amount": 214.0,
+      "currency": "USD",
+      "status": "verified"
+     },
+     "url": "https://www.jetblue.com/book?ref=vgi-test-1"
+    },
+    {
+     "provider_name": "JetBlue",
+     "provider_type": "airline",
+     "fare_name": "Main Flex",
+     "price": {
+      "amount": 294.0,
+      "currency": "USD",
+      "status": "verified"
+     },
+     "url": "https://www.jetblue.com/book?ref=vgi-test-2"
+    },
+    {
+     "provider_name": "Example Travel",
+     "provider_type": "third_party",
+     "specificity": "search_results",
+     "fare_name": null,
+     "price": null,
+     "url": "example.com/flights/SFO-JFK"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,37 @@
+# Private graders for the public vgi.agent_test_tasks in the worker's catalog metadata.
+# `vgi-lint lint --ai` runs an agent on each prompt and grades it with check_sql.
+# See https://github.com/Query-farm/vgi-lint-check (VGI920).
+# Every task reads the live Ignav API (needs an `ignav` secret or IGNAV_API_KEY), so
+# fares change between runs: graders check shape and consistency, not exact values.
+tasks:
+  - name: london_airport_codes
+    check_sql: >-
+      SELECT count(*) >= 2 AND bool_or(code = 'LHR')
+      FROM ignav.main.airports('london')
+  - name: cheapest_nonstop_sfo_jfk
+    check_sql: >-
+      SELECT count(*) > 0 AND min(price) > 0 AND max(outbound_stops) = 0
+      FROM ignav.main.one_way_fares('SFO', 'JFK', current_date + 60, max_stops := 0)
+  - name: cheapest_day_in_window
+    check_sql: >-
+      SELECT count(*) = 7
+      FROM ignav.main.cheapest_dates('SFO', 'LAX', current_date + 45, current_date + 51)
+  - name: round_trip_boston_london
+    check_sql: >-
+      SELECT count(*) > 0 AND min(price) > 0 AND bool_and(inbound_flights IS NOT NULL)
+      FROM ignav.main.round_trip_fares('BOS', 'LHR', current_date + 90, current_date + 97)
+  - name: open_jaw_new_york_london_paris
+    check_sql: >-
+      SELECT count(*) > 0 AND bool_and(leg_count = 2)
+      FROM ignav.main.search_fares('JFK', 'LHR', current_date + 90, second_origin := 'CDG',
+                                   second_departure_date := current_date + 97)
+  - name: known_flight_booking_links
+    check_sql: >-
+      SELECT count(*) > 0 AND bool_or(provider_name IS NOT NULL)
+      FROM ignav.main.flight_booking_links('SFO', 'JFK', current_date + 60, 'B6', '816')
+  - name: book_cheapest_result
+    check_sql: >-
+      SELECT count(*) > 0 AND bool_and(b.url LIKE 'http%')
+      FROM (SELECT ignav_id FROM ignav.main.one_way_fares('SFO', 'JFK', current_date + 60)
+            ORDER BY price LIMIT 1) AS f,
+           LATERAL ignav.main.booking_links(f.ignav_id) AS b
