@@ -68,14 +68,14 @@ export function column(name: string, type: VgiDataType, comment: string, nullabl
 export const CATALOG_DOC_LLM =
   "Live flight prices from Ignav (https://ignav.com) as DuckDB table functions, for questions like " +
   "'what is the cheapest nonstop to New York next month', 'which day is cheapest to fly', 'compare " +
-  "airlines on a route' or 'where can I book this flight'. Every call makes exactly one billed request " +
-  "to the Ignav API with the caller's own API key, read from an `ignav` DuckDB secret " +
+  "airlines on a route' or 'where can I book this flight'. Requests use the caller's own Ignav API " +
+  "key, read from an `ignav` DuckDB secret " +
   "(CREATE SECRET (TYPE ignav, API_KEY 'ignav_...')) or the IGNAV_API_KEY environment variable. Key " +
   "concepts: places are 3-letter IATA airport or metro codes ('SFO', 'NYC' for every New York airport, " +
   "'LON'), and an airport lookup resolves city names to codes; dates must be today or later; a fare " +
   "search returns one row per itinerary whose price covers the whole trip and the whole party in the " +
   "market's currency, with `price_status` saying whether it is verified; each itinerary carries an " +
-  "`ignav_id` handle for fetching its booking links with the same key; the fare calendar gives one " +
+  "`ignav_id` for fetching its booking links with the same Ignav account. The fare calendar gives one " +
   "estimated lowest price per departure day for a window of up to 31 days. Results are live and " +
   "billed, so narrow searches with named arguments (max_stops, cabin_class, airlines_include, " +
   "max_price, hour windows) instead of re-running them. Route and date arguments accept columns, so a " +
@@ -88,7 +88,7 @@ export const CATALOG_DOC_MD =
   "cheapest-dates calendar, booking links and airport lookup, each returned as typed rows you can " +
   "filter, join and aggregate.\n\n" +
   "You need an Ignav API key ([sign up](https://ignav.com); the first 1,000 requests are free, then " +
-  "Ignav bills per request). Each function call is one request. Fares are live: `observed_at` records " +
+  "Ignav bills per successful request). One query may make several requests. `observed_at` records " +
   "when they were retrieved, and a price is not a guarantee until booked.\n\n" +
   "This worker is not affiliated with Ignav.";
 
@@ -102,8 +102,8 @@ export const SCHEMA_COMMENT =
   "Ignav flight search: fare search, the cheapest-dates calendar, booking links and airport lookup.";
 
 export const SCHEMA_DOC_LLM =
-  "The `main` schema holds every Ignav function. Each is a table function that makes one billed API " +
-  "request with the caller's `ignav` secret and returns typed rows. A typical session resolves a city " +
+  "The `main` schema holds every Ignav function. Each is a table function that queries the Ignav API " +
+  "with the caller's `ignav` secret and returns typed rows. A typical session resolves a city " +
   "to an IATA code, scans the fare calendar for a cheap departure day, searches itineraries on that " +
   "day (one-way, round-trip or open-jaw), then fetches booking links for the chosen itinerary's " +
   "`ignav_id`. Route and date arguments are positional; filters are named (`max_stops := 0`).";
@@ -112,8 +112,8 @@ export const SCHEMA_DOC_MD =
   "## main\n\n" +
   "Flight search in four steps: find airport codes, find a cheap day, search itineraries, get booking " +
   "links.\n\n" +
-  "Each call is one billed Ignav request made with your own API key, so filter with named arguments " +
-  "rather than re-running a search.";
+  "Each successful request counts toward your account's usage. Limit input rows before " +
+  "a `LATERAL` join and use named arguments to filter the search.";
 
 export const AGENT_TEST_TASKS = [
   {

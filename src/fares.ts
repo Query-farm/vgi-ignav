@@ -119,7 +119,7 @@ const CARRIER_DEFAULTS = {
 const CARRIER_DOCS = {
   airlines_include: "Only these airlines, given as two-letter IATA airline codes. NULL = any airline.",
   airlines_exclude: "Never these airlines, as two-letter IATA codes. Cannot be combined with airlines_include.",
-  allow_mixed_carriers: "Allow trips that combine tickets from different airlines. Default true.",
+  allow_mixed_carriers: "Allow multiple marketing carriers within a single leg. Default true.",
   allow_third_party: "Also return fares sold by online travel agencies, not only airlines. Default false.",
 };
 

@@ -120,17 +120,22 @@ variable of the worker process. The key is sent only to `https://ignav.com` as t
 `X-Api-Key` header, is redacted in `SHOW SECRETS`, and is never logged or stored in
 query state.
 
-**Billing.** Each function call is exactly one Ignav request, made when the query runs
-(binding and `EXPLAIN` make none). In a `LATERAL` join each distinct input row is one
-request, so narrow the input first (`LIMIT 10` in a CTE). Failed requests are not billed. Narrow a search with
-named arguments rather than running it again. If your Ignav account has a monthly
-spending limit, a query past it fails with `429 monthly_spend_limit_reached`.
+**Billing.** Ignav counts successful requests, including searches with no
+matches. Binding and `EXPLAIN` make no requests. In a `LATERAL` join each
+distinct input in a batch requires a lookup. Limit the input first and use
+named filters to narrow a search. A request past your account's monthly
+spending limit fails with `429 monthly_spend_limit_reached`.
 
-**Notes.** An `ignav_id` belongs to the API key that ran the search. `booking_links`
-accepts a column, so a `LATERAL` join books search results in one query; each distinct
-id is one request, so narrow the search first (`ORDER BY price LIMIT 1`). A route with no service returns zero rows. Fares are live and are not
-guaranteed until booked. This worker is not affiliated with Ignav; see the
-[Ignav terms](https://ignav.com/terms).
+**Booking links.** Use the same Ignav account that ran the search. A `LATERAL`
+join can fetch links for the cheapest itinerary in one query. Put
+`ORDER BY price LIMIT 1` in the search subquery to look up just one `ignav_id`.
+
+The query never reserves a seat. Links with the same `option_index` for an
+itinerary are alternatives. Choose one link per group and check `covers` for the
+legs in each purchase. Confirm price and availability on the seller's site.
+
+A route with no service returns zero rows. This worker is not affiliated with
+Ignav. See the [Ignav terms](https://ignav.com/terms).
 
 ## Documentation
 
