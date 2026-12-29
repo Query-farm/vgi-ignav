@@ -179,11 +179,11 @@ const PRICE_COLUMNS: VgiField[] = [
 
 const TAIL_COLUMNS: VgiField[] = [
   column("cabin_class", utf8(), "Cabin of the fare: economy, premium_economy, business or first."),
-  column("has_mixed_carriers", bool, "True when the trip combines tickets from different airlines."),
+  column("has_mixed_carriers", bool, "True when a single leg has multiple reported marketing carriers."),
   column("included_checked_bags", int32, "Checked bags included per adult, when known."),
   column("included_carry_on_bags", int32, "Carry-on bags included per adult, when known."),
   column("baggage_pricing_status", utf8(), "How requested bags are priced: estimated, reported_included or unknown."),
-  column("ignav_id", utf8(), "Handle for booking_links(); valid for this API key only."),
+  column("ignav_id", utf8(), "Handle for booking_links() on the same Ignav account."),
   column("observed_at", UTC_TS(), "When Ignav retrieved the fares. Not a price guarantee."),
 ];
 

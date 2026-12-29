@@ -26,11 +26,11 @@ const num = (v: bigint | null | undefined) => (v === null || v === undefined ? n
 // ------------------------------------------------------------ booking links
 
 export const BOOKING_FIELDS = [
-  column("option_index", int32, "Zero-based booking option; one option may cover several legs.", false),
+  column("option_index", int32, "Zero-based purchase group per itinerary. Choose one link per group.", false),
   column(
     "leg_indexes",
     list(int32),
-    "Zero-based legs this link books: [0] outbound, [1] return, [0, 1] the whole trip.",
+    "Zero-based legs covered by this link. For a round trip, [0] is outbound, [1] is the return and [0, 1] covers both.",
   ),
   column("covers", list(utf8()), "The same legs by name: 'outbound', 'inbound', or 'leg_<n>' for flexible searches."),
   column("provider_name", utf8(), "Who sells the ticket: an airline or an online travel agency.", false),
@@ -41,7 +41,7 @@ export const BOOKING_FIELDS = [
   column("currency", utf8(), "ISO 4217 currency of `price`."),
   column("price_status", utf8(), "'verified' or 'unverified'. A link does not guarantee price or availability."),
   column("url", utf8(), "Booking URL. https:// is added when the API returns a bare host.", false),
-  column("itinerary_price", float64(), "Whole-trip price of the itinerary these links book."),
+  column("itinerary_price", float64(), "Whole-trip price of the selected itinerary."),
   column("itinerary_flights", utf8(), "Flights of the itinerary in order, legs separated by ' | '."),
 ];
 
@@ -97,8 +97,8 @@ export function bookingRows(body: BookingResponse | null): Record<string, unknow
 const NOT_FOUND = ["ignav_id_not_found", "itinerary_not_found"] as const;
 
 const BOOKING_COLUMNS_LLM =
-  "One row per link: option_index, leg_indexes/covers (which legs the link books; an airline may " +
-  "sell the outbound and return separately), provider_name, provider_type ('airline' or " +
+  "Choose one link per option_index for each itinerary. Groups require separate purchases. " +
+  "Each row describes one link with option_index, leg_indexes/covers (legs covered), provider_name, provider_type ('airline' or " +
   "'third_party'), specificity ('exact_flight' deep link or 'search_results' page), fare_name, price, " +
   "currency, price_status, url, itinerary_price, itinerary_flights. A link does not guarantee price or " +
   "availability.";
@@ -108,8 +108,7 @@ export const BOOKING_IDS_PER_CALL = 10;
 
 /**
  * booking_links is a row-transform function: its `ignav_id` may be a literal or
- * a column, so `FROM (search) f, LATERAL booking_links(f.ignav_id)` books search
- * results in one query. Each distinct id in a batch is one billed request.
+ * a column. A LATERAL join fetches links once per distinct id in a batch.
  */
 export const bookingLinks = defineRowTransformFunction({
   name: "booking_links",
@@ -117,8 +116,7 @@ export const bookingLinks = defineRowTransformFunction({
   args: { ignav_id: utf8() },
   argDocs: {
     ignav_id:
-      "The ignav_id from a fare search result, as a literal or a column. Valid only for the API key " +
-      "that ran the search; NULL rows are skipped.",
+      "The ignav_id from a fare search on the same Ignav account, as a literal or a column. NULL rows are skipped.",
   },
   requiredSecrets: [SECRET_TYPE],
   onBind: () => ({ outputSchema: BOOKING_SCHEMA }),
@@ -161,25 +159,26 @@ export const bookingLinks = defineRowTransformFunction({
       keywords: "book flight, booking link, buy ticket, airline website, purchase flight, where to book, deep link",
       docLlm:
         "Return the places to buy one itinerary found by one_way_fares, round_trip_fares or search_fares. " +
-        "Argument: ignav_id (`VARCHAR`), a literal or a column, from that search's ignav_id column; it is " +
-        "valid only for the same API key, and an unknown or expired id returns zero rows. Use it in a " +
-        "LATERAL join over a narrowed search (e.g. ORDER BY price LIMIT 1) to book results in one query: " +
-        "each distinct ignav_id is one billed request, so limit the rows first. " +
+        "Pass the ignav_id (`VARCHAR` literal or column) from a search on the same Ignav account. " +
+        "An unknown or expired id returns zero rows. A LATERAL join fetches links without reserving " +
+        "seats. Limit the search first (e.g. ORDER BY price LIMIT 1) as each distinct id in a batch " +
+        "requires a lookup. " +
         BOOKING_COLUMNS_LLM,
       docMd:
         "## booking_links(ignav_id)\n\n" +
-        "Booking links for an itinerary returned by a fare search, by its `ignav_id`. Pass a literal, or " +
-        "a column in a `LATERAL` join over a search to book its results in one query.\n\n" +
-        "The id is tied to the API key that ran the search. Each distinct id is one billed request.",
+        "Pass an `ignav_id` from a search on the same Ignav account, as a literal or a column in a " +
+        "`LATERAL` join. Each distinct id in a batch requires a lookup.\n\n" +
+        "The query never reserves a seat. Choose one link per `option_index` for each itinerary " +
+        "and complete each purchase on the seller's site.",
     }),
     "vgi.result_columns_schema": resultColumnsSchema(BOOKING_FIELDS),
   },
   examples: [
     {
       sql:
-        "SELECT provider_name, provider_type, fare_name, price, url " +
-        "FROM ignav.main.booking_links('4af86319be9e1057b49020842e88015b') ORDER BY price",
-      description: "Every way to buy one itinerary, cheapest first (use an ignav_id from your own search)",
+        "SELECT option_index, covers, provider_name, provider_type, fare_name, price, url " +
+        "FROM ignav.main.booking_links('4af86319be9e1057b49020842e88015b') ORDER BY option_index, price",
+      description: "Links for each purchase, cheapest first within each group (use an ignav_id from your own search)",
     },
     {
       sql:
@@ -314,7 +313,7 @@ export const flightBookingLinks = defineIgnavTable<FlightBookingArgs>({
       "adults, children, infants_in_seat, infants_on_lap, market, allow_third_party. An itinerary Ignav " +
       "cannot find returns zero rows. " +
       BOOKING_COLUMNS_LLM +
-      " Prefer booking_links(ignav_id) when you have a search result. One billed request per call.",
+      " Prefer booking_links(ignav_id) when you have a search result. One request per call.",
     docMd:
       "## flight_booking_links(origin, destination, departure_date, carrier_code, flight_number, ...)\n\n" +
       "Booking links for a known flight (and optionally a known return flight).",
@@ -328,11 +327,11 @@ export const flightBookingLinks = defineIgnavTable<FlightBookingArgs>({
     },
     {
       sql:
-        "SELECT covers, provider_name, price " +
+        "SELECT option_index, covers, provider_name, price " +
         "FROM ignav.main.flight_booking_links('SFO', 'JFK', DATE '2027-02-10', 'B6', '816', " +
         "return_date := DATE '2027-02-17', return_carrier_code := 'B6', return_flight_number := '15') " +
         "ORDER BY option_index, price",
-      description: "Links for a known round trip, showing which legs each link books",
+      description: "Links for a known round trip, showing which legs each link covers",
     },
   ],
 });
