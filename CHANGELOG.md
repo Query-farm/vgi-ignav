@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1
+
+Documentation, metadata and example queries only; no change to function signatures,
+output columns or API calls.
+
+- `booking_links` fetches checkout links and never reserves a seat. Links sharing an
+  `option_index` are alternatives: choose one per group, and check `covers` for the legs.
+- An `ignav_id` works with any API key on the Ignav account that ran the search, not only
+  the same key.
+- Clarified how a `LATERAL` join can make several requests, and that mixed carriers means
+  several marketing carriers within one leg.
+
 ## 0.2.0
 
 - `one_way_fares`, `round_trip_fares` and `cheapest_dates` take their route and date
